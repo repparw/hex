@@ -30,6 +30,8 @@ use super::{SharedOutcomes, lock};
 
 mod io;
 mod last_pick;
+#[cfg(target_os = "linux")]
+mod local_destination;
 mod opencode;
 mod preparation;
 pub(crate) mod rule_match;
@@ -45,7 +47,7 @@ use send::{
     delivery_kind, describe, unreachable_why,
 };
 
-use session_name::{name_answer, session_name_local};
+use session_name::{name_answer, recent, session_name_local};
 #[cfg(test)]
 use session_name::{session_name, session_name_by};
 
@@ -332,6 +334,11 @@ fn look_with(context: RouteContext, router: Router, senses: look::Senses) -> Opt
         thread::Builder::new()
             .name("capture-look".into())
             .spawn(move || {
+                #[cfg(target_os = "linux")]
+                if local_destination::enabled() {
+                    let _ = found.try_send(local_destination::list().ok());
+                    return;
+                }
                 let live = router.run(|| {
                     let live = look::look_live_observed(
                         context.front_bundle_id.as_deref(),
@@ -760,6 +767,10 @@ impl Worker {
         if always {
             return Err("only the last routed capture can save a rule".into());
         }
+        #[cfg(target_os = "linux")]
+        if local_destination::enabled() {
+            return Err("Choose a destination on the newest capture".into());
+        }
         cli_deliver_older(&router(), bundle, to, self.forward)
     }
 
@@ -829,6 +840,10 @@ impl Worker {
     }
 
     fn undo(&mut self) {
+        #[cfg(target_os = "linux")]
+        if local_destination::enabled() {
+            return;
+        }
         if !self.acting_on_last() {
             return;
         }
@@ -1149,6 +1164,8 @@ impl Worker {
         });
         let (session, title) = match found {
             Some(dest) => (dest.session.clone(), dest.name.clone()),
+            #[cfg(target_os = "linux")]
+            None if local_destination::enabled() => return None,
             None if to.starts_with("ses") => (
                 to.to_owned(),
                 session_name_local(to, to, &current.candidates),
@@ -1419,23 +1436,6 @@ fn lead_why(to: &smart::Scored) -> String {
         .or_else(|| to.reasons.first())
         .map(|reason| reason.why.clone())
         .unwrap_or_default()
-}
-
-fn recent(candidates: &[smart::Candidate], shown: &[&str], now_ms: u64) -> Vec<RouteDest> {
-    let mut recent: Vec<_> = candidates
-        .iter()
-        .filter(|candidate| !shown.contains(&candidate.id.as_str()))
-        .collect();
-    recent.sort_by_key(|candidate| std::cmp::Reverse(candidate.updated_ms));
-    recent
-        .into_iter()
-        .map(|candidate| RouteDest {
-            session: candidate.id.clone(),
-            name: candidate.label().to_owned(),
-            why: crate::desktop::i18n::event_age_at(candidate.updated_ms, now_ms),
-            directory: candidate.directory.clone(),
-        })
-        .collect()
 }
 
 fn why(via: &str) -> &str {
@@ -2366,6 +2366,63 @@ mod tests {
                 "capture-deliver must see it before pulling the next send"
             );
             assert!(matches!(send, SendState::TakenBack));
+        }
+
+        #[cfg(target_os = "linux")]
+        #[test]
+        #[ignore = "run with the local dry-run adapter"]
+        fn local_destination_manual_pick() {
+            assert!(local_destination::enabled());
+            let outcomes = SharedOutcomes::default();
+            let mut worker = worker(outcomes.clone());
+            let bundle = written("com.brave.Browser");
+            let manifest = bundle.join("scrawl.json");
+            let mut data: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&manifest).unwrap()).unwrap();
+            data["keyframes"] = serde_json::json!([{
+                "index": 1, "t": 0, "reason": "initial", "file": "contact-sheet.png", "event": "start"
+            }]);
+            data["contactSheet"] = "contact-sheet.png".into();
+            std::fs::write(&manifest, data.to_string()).unwrap();
+            std::fs::write(
+                bundle.join("contact-sheet.png"),
+                [
+                    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0,
+                    0, 1, 8, 4, 0, 0, 0, 181, 28, 12, 2, 0, 0, 0, 11, 73, 68, 65, 84, 120, 218, 99,
+                    100, 248, 15, 0, 1, 5, 1, 1, 39, 24, 227, 102, 0, 0, 0, 0, 73, 69, 78, 68, 174,
+                    66, 96, 130,
+                ],
+            )
+            .unwrap();
+            lock(&outcomes).settle(bundle.clone(), CaptureEnd::Failed("test".into()));
+            let look = look_with(
+                RouteContext {
+                    front_bundle_id: None,
+                    captured_bundle_id: None,
+                    app_pid: None,
+                },
+                router_with(|config| {
+                    config
+                        .apps
+                        .insert("com.brave.Browser".into(), "ses_ignore".into());
+                }),
+                senses(dev_tab),
+            )
+            .unwrap();
+            worker.written(bundle, look);
+            let current = worker.current.as_ref().unwrap();
+            assert!(matches!(current.send, SendState::Idle));
+            let rows = listed(&current.answer);
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].name, "Dry run / Local preview");
+            let id = rows[0].session.clone();
+            assert!(worker.resolve("ses_ignore").is_none());
+            worker.chosen(&id, false);
+            let current = worker.current.as_ref().unwrap();
+            assert!(matches!(
+                current.send,
+                SendState::Delivered { undo: None, .. }
+            ));
         }
 
         #[test]

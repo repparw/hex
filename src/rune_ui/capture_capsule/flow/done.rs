@@ -591,6 +591,7 @@ pub(super) fn routed_done(routed: &Routed, rule_match: Option<&RuleMatch>, now: 
         // Without an explicit send or a rule's send, OpenCode not running is
         // the normal state for users who don't use OpenCode.
         Route::Unreachable { why } => match plain_reason(why) {
+            Some(why) if why == "Local destination unavailable" => Done::plain(Lead::Warning, why),
             Some(why) if why == not_running() => Done::plain(Lead::Check, annotation()),
             why => Done {
                 why,

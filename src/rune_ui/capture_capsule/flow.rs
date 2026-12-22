@@ -812,7 +812,7 @@ impl Sent {
             saved_from_popover: false,
             at,
             back,
-            undoable: true,
+            undoable: !dest.session.starts_with("local:"),
             rule_match,
             always: None,
         }
@@ -2708,6 +2708,24 @@ mod tests {
         assert!(matches!(flow.pres(0.8), Pres::Done(_)));
         flow.input(Input::ClickAway, 0.9);
         assert!(matches!(flow.pres(0.9), Pres::Done(_)), "the chips stay");
+    }
+
+    #[test]
+    fn local_destination_picker_has_no_retract() {
+        use super::super::surface::Id;
+        let mut flow = Flow::new();
+        let row = Dest::new("Example / Review", "now").session("local:adapter:thread");
+        flow.input(Input::Routed(Route::Nothing { recent: vec![row] }), 0.0);
+        flow.click(Id::Ask, 0.5);
+        assert_eq!(
+            flow.click(Id::Row(0), 1.0),
+            [Action::Send {
+                to: "local:adapter:thread".into(),
+                always: None
+            }]
+        );
+        assert!(!done(&flow, 1.0).undo);
+        assert!(flow.input(Input::Undo, 1.1).is_empty());
     }
 
     /// Two sessions may share a title: a send names the one picked by id.

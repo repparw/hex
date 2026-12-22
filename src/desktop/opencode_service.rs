@@ -259,7 +259,7 @@ fn read_registration(path: &Path) -> Option<Registration> {
 
 /// A regular registration file this user owns that no one else can read.
 #[cfg(unix)]
-fn open_private(path: &Path) -> Option<fs::File> {
+pub(crate) fn open_private(path: &Path) -> Option<fs::File> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
     let file = fs::OpenOptions::new()
         .read(true)

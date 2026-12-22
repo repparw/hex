@@ -1119,7 +1119,7 @@ const MAX_INLINE_BYTES: usize = 12 << 20;
 /// picture without the bundle's folder. A WebP sheet goes as PNG when the host can convert it
 /// and the PNG fits: some model servers (LM Studio) refuse WebP images. Unreadable or
 /// oversized, it is left out.
-fn inline_contact_sheet(directory: &Path, bundle: &ScrawlBundle) -> Vec<serde_json::Value> {
+pub fn inline_contact_sheet(directory: &Path, bundle: &ScrawlBundle) -> Vec<serde_json::Value> {
     let Some(mime) = bundle.contact_sheet_mime() else {
         return Vec::new();
     };

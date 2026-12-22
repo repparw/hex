@@ -112,3 +112,24 @@ pub(super) fn name_answer(
         send.title = session_name_local(&send.session, &send.title, candidates);
     }
 }
+
+pub(super) fn recent(
+    candidates: &[smart::Candidate],
+    shown: &[&str],
+    now_ms: u64,
+) -> Vec<RouteDest> {
+    let mut recent: Vec<_> = candidates
+        .iter()
+        .filter(|candidate| !shown.contains(&candidate.id.as_str()))
+        .collect();
+    recent.sort_by_key(|candidate| std::cmp::Reverse(candidate.updated_ms));
+    recent
+        .into_iter()
+        .map(|candidate| RouteDest {
+            session: candidate.id.clone(),
+            name: candidate.label().to_owned(),
+            why: crate::desktop::i18n::event_age_at(candidate.updated_ms, now_ms),
+            directory: candidate.directory.clone(),
+        })
+        .collect()
+}

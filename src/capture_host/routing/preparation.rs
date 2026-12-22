@@ -120,6 +120,12 @@ impl Worker {
             lock(&self.outcomes).routed(&bundle, unrouted());
             return;
         };
+        #[cfg(target_os = "linux")]
+        if local_destination::enabled() {
+            self.current = Some(local_destination::routed(bundle, look));
+            self.publish();
+            return;
+        }
         let live = look.local.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let ruled = rule_live(&look.router, &loaded, &live);
         let app = loaded.target.app.clone();

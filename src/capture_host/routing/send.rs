@@ -646,6 +646,10 @@ pub(super) fn deliver(
             why: crate::policy::Lock::OpenCodeProcessing.refusal().into(),
         };
     }
+    #[cfg(target_os = "linux")]
+    if super::local_destination::enabled() {
+        return router.run(|| super::local_destination::deliver(bundle, dest));
+    }
     router.run(|| {
         let titled = Destination {
             title: super::session_name::session_name(&dest.session, &dest.title, &[]),
