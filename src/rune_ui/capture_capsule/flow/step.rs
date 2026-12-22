@@ -402,8 +402,7 @@ impl Flow {
                         _ => false,
                     };
                     if changed {
-                        open.selected = 0;
-                        open.pointed = None;
+                        open.reset_search();
                     }
                 }
                 clamp(&mut routed);
@@ -412,8 +411,13 @@ impl Flow {
             (Phase::Routed(mut routed), Input::Move(by)) => {
                 // The arrows take over from the pointer, from where it was.
                 if let Some(open) = &mut routed.open {
-                    open.selected = (open.selected as i64 + i64::from(by)).max(0) as usize;
+                    let next = open.selected as i64 + i64::from(by);
+                    open.selected = next.max(0) as usize;
                     open.pointed = None;
+                    let overflow = next - next.clamp(0, SUGGEST_ROWS as i64 - 1);
+                    if overflow != 0 {
+                        scroll(&mut routed, overflow as i32);
+                    }
                 }
                 clamp(&mut routed);
                 Phase::Routed(routed)

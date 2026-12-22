@@ -449,7 +449,7 @@ fn runtime(pres: Pres, dark: bool) -> Runtime<CapsuleState> {
 }
 
 /// Live element keys, without their generations.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn keys(rt: &Runtime<CapsuleState>) -> Vec<String> {
     rt.elements()
         .iter()
@@ -1371,3 +1371,58 @@ fn the_search_field_draws_a_caret_advances_with_edits_and_shows_ibeam_cursor() {
 
 #[cfg(target_os = "macos")]
 include!("tests/motion.rs");
+
+#[cfg(target_os = "linux")]
+#[test]
+fn session_picker_scroll_and_search() {
+    let mut state = CapsuleState::new(false);
+    state.surface_keys.on = true;
+    let recent = (0..9).map(|i| Dest::new(format!("item{i}"), "")).collect();
+    state.inbox.push(Input::Routed(Route::Nothing { recent }));
+    state.inbox.push(Input::OpenList);
+    let mut rt =
+        crate::rune_ui::offscreen::runtime(state, view, (PANEL_W, PANEL_H), env(true), text());
+    rt.poll = Some(super::poll);
+    let settle = |rt: &mut Runtime<CapsuleState>| {
+        for _ in 0..60 {
+            rt.frame(1.0 / 60.0);
+        }
+    };
+    settle(&mut rt);
+    let [x, y, w, h] = rt
+        .elements()
+        .iter()
+        .find(|e| e.key.as_deref() == Some("row-item2"))
+        .unwrap()
+        .rect;
+    let (x, y) = (x + w / 2.0, y + h / 2.0);
+    rt.pointer_move(x, y);
+    rt.wheel_event(rune::WheelEvent::new(0.0, -160.0).at(x, y).precise(true));
+    settle(&mut rt);
+    assert!(keys(&rt).contains(&"row-item8".into()), "{:?}", keys(&rt));
+    rt.update(|s, tx| {
+        assert!(super::surface_keys::on_key(
+            s,
+            &rune::KeyEvent {
+                key: rune::Key::Text("item1".into()),
+                mods: Default::default(),
+            },
+            tx
+        ));
+    });
+    settle(&mut rt);
+    assert!(keys(&rt).contains(&"row-item1".into()));
+    assert!(!keys(&rt).contains(&"row-item2".into()));
+    rt.update(|s, tx| {
+        assert!(super::surface_keys::on_key(
+            s,
+            &rune::KeyEvent {
+                key: rune::Key::Escape,
+                mods: Default::default(),
+            },
+            tx
+        ));
+    });
+    settle(&mut rt);
+    assert!(!keys(&rt).contains(&"input".into()));
+}

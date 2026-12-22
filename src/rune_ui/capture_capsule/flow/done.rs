@@ -202,7 +202,7 @@ pub(super) fn list_for(route: &Route, open: &Open, queued: bool) -> List {
     let always = site.map(|site| (site, open.shift));
     let every = || suggested.iter().chain(recent);
     // Suggestions first, then recent sessions, each in its own section.
-    let (mut rows, rest): (Vec<_>, Vec<_>) = matching(every(), &open.query.text)
+    let (mut rows, rest): (Vec<_>, Vec<_>) = matching(every(), &open.query.text, open.offset)
         .into_iter()
         .partition(|row| suggested.iter().any(|s| s.name == row.name));
     let suggested_rows = rows.len();
@@ -248,10 +248,17 @@ pub(super) fn list_for(route: &Route, open: &Open, queued: bool) -> List {
     list
 }
 
-/// The first [`SUGGEST_ROWS`] of `dests` that match `query`, in order but
+/// One page of `dests` that match `query`, in order but
 /// title matches first. A row names its folder beside its reason when its
 /// title alone doesn't say why it matched, or reads like another row's.
-fn matching<'a>(dests: impl Iterator<Item = &'a Dest>, query: &str) -> Vec<Dest> {
+fn matching<'a>(dests: impl Iterator<Item = &'a Dest>, query: &str, offset: usize) -> Vec<Dest> {
+    let found = matches_for(dests, query);
+    let start = offset.min(found.len().saturating_sub(SUGGEST_ROWS));
+    let found = &found[start..found.len().min(start + SUGGEST_ROWS)];
+    display_rows(found)
+}
+
+fn matches_for<'a>(dests: impl Iterator<Item = &'a Dest>, query: &str) -> Vec<(bool, &'a Dest)> {
     let query = query.to_lowercase();
     let words: Vec<&str> = query.split_whitespace().collect();
     let mut found: Vec<(bool, &Dest)> = dests
@@ -270,7 +277,10 @@ fn matching<'a>(dests: impl Iterator<Item = &'a Dest>, query: &str) -> Vec<Dest>
         })
         .collect();
     found.sort_by_key(|(in_title, _)| !in_title);
-    found.truncate(SUGGEST_ROWS);
+    found
+}
+
+fn display_rows(found: &[(bool, &Dest)]) -> Vec<Dest> {
     let alike = |dest: &Dest| {
         found
             .iter()
@@ -292,6 +302,35 @@ fn matching<'a>(dests: impl Iterator<Item = &'a Dest>, query: &str) -> Vec<Dest>
             _ => dest.clone(),
         })
         .collect()
+}
+
+impl Flow {
+    pub(crate) fn scroll_search(&mut self, by: i32) {
+        if let Phase::Routed(routed) = &mut self.phase {
+            scroll(routed, by);
+        }
+    }
+}
+
+impl Open {
+    pub(super) fn reset_search(&mut self) {
+        self.offset = 0;
+        self.selected = 0;
+        self.pointed = None;
+    }
+}
+
+pub(super) fn scroll(routed: &mut Routed, by: i32) {
+    let Some(open) = routed.open.as_mut().filter(|o| o.typing) else {
+        return;
+    };
+    let (suggested, recent) = sections(&routed.route);
+    let count = matches_for(suggested.iter().chain(recent), &open.query.text).len();
+    open.offset = open
+        .offset
+        .saturating_add_signed(by as isize)
+        .min(count.saturating_sub(SUGGEST_ROWS));
+    open.pointed = None;
 }
 
 pub(super) fn clamp(routed: &mut Routed) {

@@ -140,7 +140,25 @@ pub(super) fn list_view(
         // Send is on the highlighted row; the footer keeps the rules.
         (_, Footer::Search { .. }) => Some(search_hints(p, false, false, list.queued, w)),
     };
-    list_panel(p, body, footer, x, w, h, blur)
+    let panel = list_panel(p, body, footer, x, w, h, blur);
+    if suggesting {
+        return panel;
+    }
+    panel.on_wheel(|s: &mut CapsuleState, ev, tx| {
+        if ev.dy == 0.0 || s.flow.search_edit().is_none() {
+            return false;
+        }
+        s.wheel_remainder -= ev.dy;
+        let rows = (s.wheel_remainder / ROW_H) as i32;
+        if rows != 0 {
+            s.wheel_remainder %= ROW_H;
+            s.flow.scroll_search(rows);
+            s.present(s.now);
+            s.live.sync(&s.surface, s.now);
+            tx.wake_after(Duration::ZERO);
+        }
+        true
+    })
 }
 
 /// What ⏎ does on the highlighted row: the word on the names' baseline,

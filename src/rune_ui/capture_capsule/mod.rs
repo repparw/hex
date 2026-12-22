@@ -478,6 +478,8 @@ pub(crate) struct CapsuleState {
     /// Last seen `(len, anchor, focus)` of the open search field, so typing or
     /// moving the caret resets its blink phase to solid.
     caret_last: Option<(usize, usize, usize)>,
+    /// Trackpad movement short of a whole search row.
+    wheel_remainder: f32,
     /// Whether the search caret is in the lit half of its blink cycle.
     caret_on: bool,
     /// Fallback editor while an exiting list unmounts.
@@ -514,6 +516,7 @@ impl CapsuleState {
             hovering: [false; 2],
             caret_since: None,
             caret_last: None,
+            wheel_remainder: 0.0,
             caret_on: true,
             scratch_edit: rune::TextEdit::default(),
             picker: None,
@@ -781,6 +784,7 @@ fn poll(s: &mut CapsuleState, now: f64, tx: &mut Tx) -> bool {
         .search_edit()
         .map(|edit| (edit.text.len(), edit.anchor, edit.focus));
     if caret_state != s.caret_last {
+        s.wheel_remainder = 0.0;
         s.caret_last = caret_state;
         caret_activity = true;
     }

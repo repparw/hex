@@ -731,6 +731,7 @@ impl Routed {
 #[derive(Clone, Debug, PartialEq)]
 struct Open {
     query: Box<TextEdit>,
+    offset: usize,
     selected: usize,
     /// Searching every session (Send to…): the field
     /// takes typing. Otherwise it's the suggestions a capture opens with.
@@ -752,6 +753,7 @@ impl Open {
     fn suggesting() -> Self {
         Self {
             query: Box::default(),
+            offset: 0,
             selected: 0,
             typing: false,
             back: false,
@@ -2708,6 +2710,26 @@ mod tests {
         assert!(matches!(flow.pres(0.8), Pres::Done(_)));
         flow.input(Input::ClickAway, 0.9);
         assert!(matches!(flow.pres(0.9), Pres::Done(_)), "the chips stay");
+    }
+
+    #[test]
+    fn session_picker_sends_the_visible_session_after_scrolling() {
+        use super::super::surface::Id;
+        let mut flow = Flow::new();
+        let recent = (0..9)
+            .map(|i| Dest::new("Review", "").session(format!("local:adapter:{i}")))
+            .collect();
+        flow.input(Input::Routed(Route::Nothing { recent }), 0.0);
+        flow.click(Id::Ask, 0.5);
+        flow.scroll_search(100);
+        flow.scroll_search(-1);
+        assert_eq!(
+            flow.click(Id::Row(2), 1.0),
+            [Action::Send {
+                to: "local:adapter:5".into(),
+                always: None
+            }]
+        );
     }
 
     #[test]
